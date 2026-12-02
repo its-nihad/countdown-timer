@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimeFlow</title>
+<style>
+  :root {
+    --bg: #0d1230;
+    --bg2: #161d4a;
+    --ink: #eaf0ff;
+    --muted: #9aa6d6;
+    --a: #3fe0d0;
+    --b: #7b8cff;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: ui-rounded, "SF Pro Rounded", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(120% 90% at 50% 110%, var(--bg2), var(--bg) 60%);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    overflow: hidden;
+  }
+  main { text-align: center; max-width: 520px; position: relative; z-index: 1; }
+  h1 {
+    font-size: clamp(3.4rem, 15vw, 7rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    background: linear-gradient(100deg, var(--a), var(--b) 55%, var(--a));
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: flow 7s linear infinite;
+  }
+  @keyframes flow { to { background-position: -200% 0; } }
+  p { color: var(--muted); font-size: 1.1rem; line-height: 1.6; margin: 20px auto 36px; max-width: 34ch; }
+  a.go {
+    display: inline-block;
+    padding: 16px 34px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, var(--a), var(--b));
+    color: #0d1230;
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-decoration: none;
+    box-shadow: 0 10px 30px rgba(63, 224, 208, .25);
+    transition: transform .2s ease, box-shadow .2s ease;
+  }
+  a.go:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(123, 140, 255, .35); }
+  a.go:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+  .wave { position: fixed; left: 0; right: 0; bottom: 0; height: 22vh; opacity: .5; pointer-events: none; }
+  .wave svg { width: 200%; height: 100%; animation: drift 14s linear infinite; }
+  @keyframes drift { to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) {
+    h1, .wave svg { animation: none; }
+    a.go { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>TimeFlow</h1>
+  <p>A countdown timer where the time you have left drains away in front of you.</p>
+  <a class="go" href="home.html">Open timer</a>
+</main>
+<div class="wave" aria-hidden="true">
+  <svg viewBox="0 0 1200 100" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="g" x1="0" x2="1">
+        <stop offset="0" stop-color="#3fe0d0"/>
+        <stop offset="1" stop-color="#7b8cff"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#g)" d="M0 50 Q150 0 300 50 T600 50 T900 50 T1200 50 V100 H0 Z"/>
+  </svg>
+</div>
+</body>
+</html>

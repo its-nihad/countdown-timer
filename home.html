@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimeFlow</title>
+<style>
+  :root {
+    --bg: #0d1230;
+    --bg2: #161d4a;
+    --panel: rgba(255, 255, 255, .06);
+    --line: rgba(255, 255, 255, .14);
+    --ink: #eaf0ff;
+    --muted: #9aa6d6;
+    --a: #3fe0d0;
+    --b: #7b8cff;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    min-height: 100vh;
+    font-family: ui-rounded, "SF Pro Rounded", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(120% 90% at 50% 110%, var(--bg2), var(--bg) 60%) fixed;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 20px 40px;
+  }
+  header { width: 100%; max-width: 420px; display: flex; justify-content: space-between; align-items: center; }
+  header a {
+    font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; text-decoration: none;
+    background: linear-gradient(100deg, var(--a), var(--b));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  #status { color: var(--muted); font-size: .95rem; }
+  .vessel { position: relative; width: min(78vw, 320px); aspect-ratio: 1; margin: 28px 0 24px; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .readout {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none;
+  }
+  #time {
+    font-size: clamp(2.4rem, 11vw, 3.4rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 14px rgba(13, 18, 48, .6);
+  }
+  .panel { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 18px; }
+  .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  label { display: block; color: var(--muted); font-size: .85rem; margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(13, 18, 48, .55); color: var(--ink); font: inherit; font-size: 1.15rem; text-align: center;
+  }
+  input:disabled { opacity: .5; }
+  .presets { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink); padding: 9px 16px;
+  }
+  button:hover { background: rgba(255, 255, 255, .08); }
+  .actions { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+  .actions button { padding: 15px; font-weight: 700; font-size: 1.05rem; }
+  #start { border: 0; color: #0d1230; background: linear-gradient(135deg, var(--a), var(--b)); }
+  #start:hover { filter: brightness(1.08); }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  #msg { min-height: 1.4em; margin-top: 12px; text-align: center; color: var(--a); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">TimeFlow</a>
+  <span id="status" role="status">Ready</span>
+</header>
+
+<div class="vessel">
+  <canvas id="cv" aria-hidden="true"></canvas>
+  <div class="readout"><div id="time" aria-live="off">00:05:00</div></div>
+</div>
+
+<section class="panel" aria-label="Timer settings">
+  <div class="fields">
+    <div><label for="h">Hours</label><input id="h" type="number" min="0" max="99" value="0" inputmode="numeric"></div>
+    <div><label for="m">Minutes</label><input id="m" type="number" min="0" max="59" value="5" inputmode="numeric"></div>
+    <div><label for="s">Seconds</label><input id="s" type="number" min="0" max="59" value="0" inputmode="numeric"></div>
+  </div>
+  <div class="presets" id="presets">
+    <button type="button" data-s="60">1 min</button>
+    <button type="button" data-s="300">5 min</button>
+    <button type="button" data-s="900">15 min</button>
+    <button type="button" data-s="1500">25 min</button>
+  </div>
+  <div class="actions">
+    <button id="start" type="button">Start</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <div id="msg" role="status"></div>
+</section>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var cv = $('cv'), ctx = cv.getContext('2d');
+  var elH = $('h'), elM = $('m'), elS = $('s');
+  var elTime = $('time'), elStatus = $('status'), elMsg = $('msg'), btnStart = $('start');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var total = 300000, remaining = 300000, endAt = 0, running = false, finished = false;
+  var size = 320, dpr = 1, t0 = performance.now();
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmt(ms) {
+    var s = Math.ceil(ms / 1000);
+    return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+  }
+  function readInputs() {
+    var h = Math.max(0, parseInt(elH.value, 10) || 0);
+    var m = Math.min(59, Math.max(0, parseInt(elM.value, 10) || 0));
+    var s = Math.min(59, Math.max(0, parseInt(elS.value, 10) || 0));
+    return (h * 3600 + m * 60 + s) * 1000;
+  }
+  function writeInputs(sec) {
+    elH.value = Math.floor(sec / 3600);
+    elM.value = Math.floor(sec / 60) % 60;
+    elS.value = sec % 60;
+  }
+  function lock(on) { [elH, elM, elS].forEach(function (e) { e.disabled = on; }); }
+  function render() {
+    elTime.textContent = fmt(remaining);
+    document.title = running ? fmt(remaining) + ' · TimeFlow' : 'TimeFlow';
+  }
+  function applyInputs() {
+    if (running) return;
+    total = remaining = readInputs();
+    finished = false;
+    elMsg.textContent = '';
+    elStatus.textContent = 'Ready';
+    btnStart.textContent = 'Start';
+    render();
+  }
+
+  function beep() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      var ac = new AC();
+      [0, 0.28, 0.56].forEach(function (d) {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = 880;
+        g.gain.setValueAtTime(0.0001, ac.currentTime + d);
+        g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + d + 0.22);
+        o.connect(g); g.connect(ac.destination);
+        o.start(ac.currentTime + d); o.stop(ac.currentTime + d + 0.25);
+      });
+    } catch (e) {}
+  }
+
+  function start() {
+    if (finished) applyInputs();
+    if (!running && remaining <= 0) { total = remaining = readInputs(); }
+    if (remaining <= 0) { elMsg.textContent = 'Set a time above zero to start.'; return; }
+    running = true; lock(true);
+    endAt = Date.now() + remaining;
+    btnStart.textContent = 'Pause';
+    elStatus.textContent = 'Running';
+    elMsg.textContent = '';
+  }
+  function pause() {
+    running = false;
+    remaining = Math.max(0, endAt - Date.now());
+    btnStart.textContent = 'Resume';
+    elStatus.textContent = 'Paused';
+    render();
+  }
+  function reset() {
+    running = false; lock(false);
+    total = remaining = readInputs();
+    finished = false;
+    elMsg.textContent = '';
+    elStatus.textContent = 'Ready';
+    btnStart.textContent = 'Start';
+    render();
+  }
+  function done() {
+    running = false; finished = true; remaining = 0; lock(false);
+    btnStart.textContent = 'Start again';
+    elStatus.textContent = 'Finished';
+    elMsg.textContent = 'Time is up.';
+    render(); beep();
+  }
+
+  btnStart.addEventListener('click', function () { running ? pause() : start(); });
+  $('reset').addEventListener('click', reset);
+  [elH, elM, elS].forEach(function (e) { e.addEventListener('input', applyInputs); });
+  $('presets').addEventListener('click', function (ev) {
+    var s = ev.target.getAttribute && ev.target.getAttribute('data-s');
+    if (!s || running) return;
+    writeInputs(parseInt(s, 10));
+    applyInputs();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.code === 'Space' && !/INPUT|BUTTON/.test(document.activeElement.tagName)) {
+      ev.preventDefault(); running ? pause() : start();
+    }
+  });
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    size = cv.clientWidth;
+    cv.width = cv.height = Math.round(size * dpr);
+  }
+  window.addEventListener('resize', resize);
+
+  function draw(now) {
+    var w = size * dpr, r = w / 2 - 3 * dpr;
+    ctx.clearRect(0, 0, w, w);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(w / 2, w / 2, r, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(0, 0, w, w);
+
+    var frac = total > 0 ? Math.max(0, Math.min(1, remaining / total)) : 0;
+    var level = w / 2 + r - frac * (2 * r);
+    var t = reduce ? 0 : (now - t0) / 1000;
+    var amp = frac > 0 && frac < 1 || running ? 7 * dpr : 3 * dpr;
+    if (reduce) amp = 0;
+
+    function layer(offset, speed, alpha, c1, c2) {
+      var g = ctx.createLinearGradient(0, level - amp, 0, w);
+      g.addColorStop(0, c1); g.addColorStop(1, c2);
+      ctx.globalAlpha = alpha; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(0, w);
+      for (var x = 0; x <= w; x += 4) {
+        ctx.lineTo(x, level + Math.sin(x / (w / 7) + t * speed + offset) * amp);
+      }
+      ctx.lineTo(w, w); ctx.closePath(); ctx.fill();
+    }
+    if (frac > 0) {
+      layer(1.8, 1.6, 0.55, '#7b8cff', '#3b49b8');
+      layer(0, 1.1, 0.9, '#3fe0d0', '#2a7fc4');
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3 * dpr;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath(); ctx.arc(w / 2, w / 2, r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  function frame(now) {
+    if (running) {
+      remaining = endAt - Date.now();
+      if (remaining <= 0) done(); else render();
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  resize(); render();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
